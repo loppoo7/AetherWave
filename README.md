@@ -338,3 +338,7 @@ If the app crashes, the stack trace is saved to the app's private storage. The n
 
 - **Consistent corner shapes.** Every Material 3 component (cards, sheets, dialogs, buttons) uses one set of rounded corners, 12 to 32 dp.
 - Per-screen redesign of Home, Search, Explore, Library, Settings, and Now Playing is not included yet. It needs device testing first.
+
+## 3.9 (build fix)
+
+- **Build fix.** The island's window reference is typed as a FrameLayout. The bottom bar imports `size`.

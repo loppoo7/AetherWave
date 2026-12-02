@@ -61,7 +61,7 @@ object DynamicIslandOverlay {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var manager: WindowManager? = null
-    private var island: LinearLayout? = null
+    private var island: FrameLayout? = null
     private var params: WindowManager.LayoutParams? = null
     private var expandedPart: LinearLayout? = null
     private var compactPart: LinearLayout? = null
