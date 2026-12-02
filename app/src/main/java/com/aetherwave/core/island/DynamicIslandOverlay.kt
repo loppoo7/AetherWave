@@ -96,6 +96,10 @@ object DynamicIslandOverlay {
     private var savedContext: Context? = null
     private var savedController: PlaybackController? = null
     private var attachedOnce = false
+    private var compactHeight = 0
+    private var pillView: LinearLayout? = null
+    private var pillCompactWidth = 0
+    private var pillExpandedWidth = 0
     private var detachedBySystem = false
     private var expandTween: FrameTween? = null
     private var blurTween: FrameTween? = null
@@ -111,8 +115,14 @@ object DynamicIslandOverlay {
         savedController = controller
         val wm = app.getSystemService(WindowManager::class.java) ?: return
         val look = IslandPrefs.readLook(app)
-        val view = buildIsland(app, controller, look)
-        val (fx, fy) = IslandPrefs.read(app)
+        val pill = buildIsland(app, controller, look)
+        pillCompactWidth = dpF(app, IslandPrefs.readWidth(app).toFloat())
+        pillExpandedWidth = app.resources.displayMetrics.widthPixels - dpF(app, 32f)
+        pill.layoutParams = FrameLayout.LayoutParams(pillCompactWidth, FrameLayout.LayoutParams.WRAP_CONTENT)
+        pillView = pill
+        // The window holds this wrapper. The pill inside it grows and shrinks, frame by frame.
+        val view = FrameLayout(app).apply { addView(pill) }
+        val (fx, _) = IslandPrefs.read(app)
         val metrics = app.resources.displayMetrics
         blurPx = dpF(app, BLUR_DP)
         val blurSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
@@ -131,7 +141,7 @@ object DynamicIslandOverlay {
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = (fx * metrics.widthPixels / 2f).roundToInt()
-            y = statusBarHeight(app) + (fy * metrics.heightPixels).roundToInt()
+            y = statusBarHeight(app)
             if (blurSupported) blurBehindRadius = 0
         }
         view.setOnTouchListener(dragOrTapListener(app, wm))
@@ -188,6 +198,7 @@ object DynamicIslandOverlay {
         params = null
         expandedPart = null
         compactPart = null
+        pillView = null
         title = null
         artist = null
         lyricLine = null
@@ -305,40 +316,72 @@ object DynamicIslandOverlay {
         FrameTween(280L) { t -> view.alpha = 0.25f + 0.75f * t }.start()
     }
 
+    /** Sets the pill's size. The layout updates, and the window follows it. */
+    private fun setPillSize(pill: View, width: Int, height: Int) {
+        val lp = pill.layoutParams as? FrameLayout.LayoutParams ?: FrameLayout.LayoutParams(width, height)
+        lp.width = width
+        lp.height = height
+        pill.layoutParams = lp
+    }
+
     private fun setExpanded(open: Boolean) {
         expanded = open
         val part = expandedPart ?: return
-        val compact = compactPart
+        val compact = compactPart ?: return
+        val pill = pillView ?: return
+        val wrapper = island ?: return
+        val wm = manager ?: return
+        val lp = params ?: return
         expandTween?.cancel()
         if (open) {
-            // The compact pill fades and shrinks away, and the card grows in its place.
+            compactHeight = compact.height.coerceAtLeast(1)
+            // Keep the pill at its small size while the card is still hidden.
+            setPillSize(pill, pillCompactWidth, compactHeight)
+            part.alpha = 0f
             part.visibility = View.VISIBLE
-            compact?.let { c ->
-                FrameTween(COLLAPSE_MS, onEnd = { c.visibility = View.GONE }) { t ->
-                    c.alpha = 1f - t
-                    c.scaleX = 1f - 0.12f * t
-                    c.scaleY = 1f - 0.12f * t
-                }.start()
-            }
-            expandTween = FrameTween(EXPAND_MS, easing = ::easeOutBack) { t ->
-                part.alpha = t.coerceIn(0f, 1f)
-                part.scaleY = 0.8f + 0.2f * t
-                part.translationY = -dpF(part.context, 6f) * (1f - t)
+            // Measure the card's full height before animating.
+            part.measure(
+                View.MeasureSpec.makeMeasureSpec(pillExpandedWidth, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
+            )
+            val toH = compactHeight + part.measuredHeight
+            val fromW = pillCompactWidth
+            val toW = pillExpandedWidth
+            val fromH = compactHeight
+            // Give the window room for the full card, then animate the pill inside it.
+            lp.width = toW
+            lp.height = toH
+            runCatching { wm.updateViewLayout(wrapper, lp) }
+            expandTween = FrameTween(EXPAND_MS) { t ->
+                setPillSize(
+                    pill,
+                    fromW + ((toW - fromW) * t).roundToInt(),
+                    fromH + ((toH - fromH) * t).roundToInt(),
+                )
+                compact.alpha = 1f - t
+                part.alpha = t
             }.also { it.start() }
         } else {
-            // The card shrinks away, and the compact pill comes back.
-            compact?.let { c ->
-                c.visibility = View.VISIBLE
-                FrameTween(EXPAND_MS, easing = ::easeOutBack) { t ->
-                    c.alpha = t.coerceIn(0f, 1f)
-                    c.scaleX = 0.88f + 0.12f * t
-                    c.scaleY = 0.88f + 0.12f * t
-                }.start()
-            }
-            expandTween = FrameTween(COLLAPSE_MS, onEnd = { part.visibility = View.GONE }) { t ->
+            val fromW = pill.width
+            val fromH = pill.height
+            val toW = pillCompactWidth
+            val toH = compactHeight.coerceAtLeast(1)
+            expandTween = FrameTween(COLLAPSE_MS, onEnd = {
+                part.visibility = View.GONE
+                compact.alpha = 1f
+                setPillSize(pill, toW, toH)
+                // The card is closed, so the window shrinks back to the pill.
+                lp.width = WindowManager.LayoutParams.WRAP_CONTENT
+                lp.height = WindowManager.LayoutParams.WRAP_CONTENT
+                runCatching { wm.updateViewLayout(wrapper, lp) }
+            }) { t ->
+                setPillSize(
+                    pill,
+                    fromW + ((toW - fromW) * t).roundToInt(),
+                    fromH + ((toH - fromH) * t).roundToInt(),
+                )
+                compact.alpha = t
                 part.alpha = 1f - t
-                part.scaleY = 1f - 0.2f * t
-                part.translationY = -dpF(part.context, 6f) * t
             }.also { it.start() }
         }
     }
@@ -386,7 +429,7 @@ object DynamicIslandOverlay {
                     if (!moved && (abs(dx) > slop || abs(dy) > slop)) moved = true
                     if (moved) {
                         lp.x = (startX + dx).roundToInt().coerceIn(-halfWidth.toInt(), halfWidth.toInt())
-                        lp.y = (startY + dy).roundToInt().coerceIn(0, metrics.heightPixels / 2)
+                        lp.y = statusBarHeight(app)
                         wm.updateViewLayout(view, lp)
                     }
                     true
@@ -394,12 +437,7 @@ object DynamicIslandOverlay {
                 MotionEvent.ACTION_UP -> {
                     setPressBlur(false)
                     if (moved) {
-                        val top = statusBarHeight(app)
-                        IslandPrefs.write(
-                            app,
-                            lp.x / halfWidth,
-                            (lp.y - top).coerceAtLeast(0) / metrics.heightPixels.toFloat(),
-                        )
+                        IslandPrefs.write(app, lp.x / halfWidth, 0f)
                     } else {
                         setExpanded(!expanded)
                     }
@@ -490,7 +528,7 @@ object DynamicIslandOverlay {
                     addView(titleView)
                     addView(artistView)
                 },
-                LinearLayout.LayoutParams(dp(context, 182), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                     leftMargin = dp(context, 12)
                 },
             )
@@ -528,7 +566,7 @@ object DynamicIslandOverlay {
             addView(elapsed)
             addView(
                 track,
-                LinearLayout.LayoutParams(dp(context, 170), dp(context, 3)).apply {
+                LinearLayout.LayoutParams(0, dp(context, 3), 1f).apply {
                     leftMargin = dp(context, 8)
                     rightMargin = dp(context, 8)
                 },
@@ -560,17 +598,17 @@ object DynamicIslandOverlay {
             addView(header)
             addView(
                 lyricView,
-                LinearLayout.LayoutParams(dp(context, 252), LinearLayout.LayoutParams.WRAP_CONTENT)
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                     .apply { topMargin = dp(context, 8) },
             )
             addView(
                 progressRow,
-                LinearLayout.LayoutParams(dp(context, 252), LinearLayout.LayoutParams.WRAP_CONTENT)
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                     .apply { topMargin = dp(context, 12) },
             )
             addView(
                 controls,
-                LinearLayout.LayoutParams(dp(context, 252), LinearLayout.LayoutParams.WRAP_CONTENT)
+                LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
                     .apply { topMargin = dp(context, 4) },
             )
         }
@@ -584,8 +622,8 @@ object DynamicIslandOverlay {
                 setColor(pillColor)
                 if (glass) setStroke(2, 0x1AFFFFFF)
             }
-            addView(compactRow)
-            addView(expandedColumn)
+            addView(compactRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(expandedColumn, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
 
         title = titleView
@@ -633,7 +671,8 @@ object DynamicIslandOverlay {
 
     private fun statusBarHeight(context: Context): Int {
         val id = context.resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (id > 0) context.resources.getDimensionPixelSize(id) else dp(context, 24)
+        val fromSystem = if (id > 0) context.resources.getDimensionPixelSize(id) else 0
+        return if (fromSystem > 0) fromSystem else dp(context, 24)
     }
 
     private fun dp(context: Context, value: Int): Int = dpF(context, value.toFloat())

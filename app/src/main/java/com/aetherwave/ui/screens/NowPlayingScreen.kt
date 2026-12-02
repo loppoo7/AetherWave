@@ -97,6 +97,11 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.graphicsLayer
 import android.os.Build
 import android.content.Context
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.withStyle
 
 @Composable
 fun NowPlayingScreen(
@@ -207,6 +212,7 @@ fun NowPlayingScreen(
                     LyricsPanel(
                         lines = state.lyrics?.syncedLines.orEmpty(),
                         position = state.playback.position,
+                        playing = state.playback.isPlaying,
                         isLoading = state.isLyricsLoading,
                         onSeek = onSeek,
                     )
@@ -559,12 +565,42 @@ private fun buildLyricRows(lines: List<LyricLine>): List<LyricRow> {
     return rows
 }
 
+/**
+ * The playback position arrives about every 450 ms. This moves it forward on every frame while the
+ * song plays, so the highlighted line and the instrumental break move smoothly.
+ */
 @Composable
-private fun LyricsPanel(lines: List<LyricLine>, position: Long, isLoading: Boolean, onSeek: (Long) -> Unit) {
+private fun rememberSmoothPosition(position: Long, playing: Boolean): Long {
+    var anchorPos by remember { mutableStateOf(position) }
+    var anchorNanos by remember { mutableStateOf(System.nanoTime()) }
+    var shown by remember { mutableStateOf(position) }
+    LaunchedEffect(position) {
+        anchorPos = position
+        anchorNanos = System.nanoTime()
+        shown = position
+    }
+    LaunchedEffect(playing, position) {
+        if (!playing) return@LaunchedEffect
+        while (true) {
+            withFrameNanos { now ->
+                shown = anchorPos + (now - anchorNanos) / 1_000_000L
+            }
+        }
+    }
+    return shown
+}
+
+@Composable
+private fun LyricsPanel(lines: List<LyricLine>, position: Long, playing: Boolean, isLoading: Boolean, onSeek: (Long) -> Unit) {
     val listState = rememberLazyListState()
     val rows = remember(lines) { buildLyricRows(lines) }
-    val activeLine = lines.indexOfLast { it.timestampMs <= position }.coerceAtLeast(0)
-    val activeRow = rows.indexOfLast { it.startMs <= position }.coerceAtLeast(0)
+    val smooth = rememberSmoothPosition(position, playing)
+    val activeLine = lines.indexOfLast { it.timestampMs <= smooth }.coerceAtLeast(0)
+    val activeRow = rows.indexOfLast { it.startMs <= smooth }.coerceAtLeast(0)
+    // How far the active line has been sung: 0 at its start, 1 at the next line.
+    val activeStart = lines.getOrNull(activeLine)?.timestampMs ?: 0L
+    val activeEnd = lines.getOrNull(activeLine + 1)?.timestampMs ?: (activeStart + 4_000L)
+    val lineProgress = ((smooth - activeStart).toFloat() / (activeEnd - activeStart).coerceAtLeast(1L)).coerceIn(0f, 1f)
     LaunchedEffect(activeRow, rows.size) {
         if (rows.isNotEmpty()) listState.animateScrollToItem((activeRow - 2).coerceAtLeast(0))
     }
@@ -578,20 +614,27 @@ private fun LyricsPanel(lines: List<LyricLine>, position: Long, isLoading: Boole
                 when (row) {
                     is LyricLineRow -> {
                         val isActive = row.index == activeLine
+                        val bright = MaterialTheme.colorScheme.onBackground
+                        val dim = bright.copy(alpha = 0.32f)
+                        // The line lasts until the next line starts. The words light up in order across it.
+                        val lineEnd = lines.getOrNull(row.index + 1)?.timestampMs ?: (row.line.timestampMs + 4_000L)
+                        val span = (lineEnd - row.line.timestampMs).coerceAtLeast(1L)
+                        val fraction = ((smooth - row.line.timestampMs).toFloat() / span).coerceIn(0f, 1f)
+                        val litWords = (fraction * row.line.text.split(" ").size).toInt()
                         Text(
-                            row.line.text,
+                            if (isActive) karaokeText(row.line.text, litWords, bright, dim) else AnnotatedString(row.line.text),
                             modifier = Modifier.fillMaxWidth().clickable { onSeek(row.line.timestampMs) }.padding(horizontal = 12.dp),
-                            color = if (isActive) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.36f),
-                            fontSize = if (isActive) 24.sp else 18.sp,
-                            lineHeight = if (isActive) 32.sp else 25.sp,
-                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
-                            textAlign = TextAlign.Center,
+                            color = if (isActive) bright else bright.copy(alpha = 0.36f),
+                            fontSize = if (isActive) 26.sp else 20.sp,
+                            lineHeight = if (isActive) 34.sp else 27.sp,
+                            fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Bold,
+                            textAlign = TextAlign.Start,
                         )
                     }
                     is InstrumentalRow -> InstrumentalBreak(
                         startMs = row.startMs,
                         endMs = row.endMs,
-                        position = position,
+                        position = smooth,
                     )
                 }
             }
@@ -655,3 +698,28 @@ private fun shareLyricLine(context: Context, line: String?, title: String, artis
         context.startActivity(Intent.createChooser(send, "Share lyric").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }
+
+/**
+ * Colours the words of the active line: the words already sung are bright, the rest are dim.
+ * LRCLIB gives one time per line, so the words share that line's time evenly.
+ */
+private fun karaokeText(text: String, progress: Float, lit: Color, dim: Color): AnnotatedString {
+    val words = text.split(" ")
+    val litCount = (progress.coerceIn(0f, 1f) * words.size).toInt()
+    return buildAnnotatedString {
+        words.forEachIndexed { i, word ->
+            withStyle(SpanStyle(color = if (i < litCount) lit else dim)) { append(word) }
+            if (i < words.lastIndex) append(" ")
+        }
+    }
+}
+
+/** The active line, with the first [litWords] words in full colour and the rest dimmed. */
+private fun karaokeText(text: String, litWords: Int, bright: Color, dim: Color): AnnotatedString =
+    buildAnnotatedString {
+        val words = text.split(" ")
+        words.forEachIndexed { index, word ->
+            withStyle(SpanStyle(color = if (index < litWords) bright else dim)) { append(word) }
+            if (index < words.lastIndex) append(" ")
+        }
+    }

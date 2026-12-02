@@ -302,3 +302,39 @@ If the app crashes, the stack trace is saved to the app's private storage. The n
 ## 3.8.2
 
 - **Build fix.** The crash dialog reads its strings in composable scope, not inside the Copy click handler. Its hint line is now translated as well.
+
+## 3.8.3
+
+- **Island stays under the status bar.** It is placed at least 4 dp below the status bar, at start-up and while it is dragged.
+- **Smooth expand and collapse.** The pill's background is clipped and grows to the card's size, and the card fades in. Collapsing runs the same motion in reverse. The window returns to the pill's size when the card is closed, so the empty area does not block touches on apps below.
+
+## 3.8.4
+
+- **Island sits directly under the status bar.** The earlier offset is gone, and the island no longer moves up or down. Dragging moves it sideways only. The status bar height is read from the system, with a 24 dp fallback.
+
+## 3.8.5
+
+- **Pill expands on tap.** The window is a small wrapper, and the pill inside it grows and shrinks frame by frame. The earlier clipping method is removed, because it caused the sudden jumps.
+- **The window is resized once at each end**: it grows to the card before opening, and shrinks back to the pill after closing.
+
+## 3.8.6
+
+- **Expanded island spans the screen.** The card is the screen width minus 16 dp on each side, and its contents stretch to fit.
+- **Lyrics stay in sync.** The playback position is advanced on every frame while a song plays, instead of updating only every 450 ms. The highlighted line and the instrumental break now move smoothly.
+
+## 3.9
+
+- **Bottom nav.** One indicator slides under the selected tab on a soft spring. The tab background is removed from the items.
+- **Lyrics light up word by word.** The active line's words turn bright as the line is sung. LRCLIB gives one time per line, so the words share that time evenly.
+- Layout of the lyrics screen is unchanged, and the full-screen blurred lyrics layout from the reference video is not done yet.
+
+## 3.9
+
+- **Bottom navigation uses vector icons.** Home, Search, Explore, and Library are now Material Rounded icons instead of text characters. The sliding indicator is unchanged.
+- **Lyrics view.** Lyrics are left-aligned. The active line is bright and larger, and its words light up in order across the time the line lasts. The line timing comes from the next line's start, or 4 seconds if there is none.
+- Other screens are not restyled in this version.
+
+## 3.9 (update)
+
+- **Consistent corner shapes.** Every Material 3 component (cards, sheets, dialogs, buttons) uses one set of rounded corners, 12 to 32 dp.
+- Per-screen redesign of Home, Search, Explore, Library, Settings, and Now Playing is not included yet. It needs device testing first.

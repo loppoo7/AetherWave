@@ -16,6 +16,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
+import androidx.compose.material3.Shapes
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.unit.dp
 
 private val AetherWaveDarkColors = darkColorScheme(
     primary = Color(0xFFE8E8EE),
@@ -109,7 +112,7 @@ fun AetherWaveTheme(
     } else {
         scheme
     }
-    MaterialTheme(colorScheme = finalScheme, content = content)
+    MaterialTheme(colorScheme = finalScheme, shapes = AetherShapes, content = content)
 }
 
 /** A scheme built from the cover colours. Surfaces are tinted with the cover's main colour. */
@@ -144,3 +147,11 @@ private fun schemeFromArtwork(seed: ArtworkPalette, dark: Boolean, pureBlack: Bo
         )
     }
 }
+
+/** Rounded corners used by every Material 3 component: cards, sheets, dialogs, and buttons. */
+private val AetherShapes = Shapes(
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(20.dp),
+    large = RoundedCornerShape(28.dp),
+    extraLarge = RoundedCornerShape(32.dp),
+)

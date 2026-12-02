@@ -66,6 +66,21 @@ import com.aetherwave.ui.screens.ExploreScreen
 import com.aetherwave.ui.viewmodel.MainPlayerViewModel
 import com.aetherwave.ui.viewmodel.SearchViewModel
 import androidx.compose.runtime.collectAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.LibraryMusic
+import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.vector.ImageVector
 
 @Composable
 fun AetherWaveApp(
@@ -322,33 +337,59 @@ private fun BottomNavigationBar(
     onExplore: () -> Unit,
     onLibrary: () -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().liquidGlass(hazeState, MaterialTheme.colorScheme.surface.copy(alpha = 0.82f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
+    val selectedIndex = when {
+        selectedRoute == "search" -> 1
+        selectedRoute == "explore" -> 2
+        selectedRoute.startsWith("library") -> 3
+        else -> 0
+    }
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(68.dp)
+            .liquidGlass(hazeState, MaterialTheme.colorScheme.surface.copy(alpha = 0.86f), RoundedCornerShape(50))
+            .padding(horizontal = 8.dp, vertical = 6.dp),
     ) {
-        NavigationItem("⌂", stringResource(R.string.nav_home), selectedRoute == "home", Modifier.weight(1f), onHome)
-        NavigationItem("⌕", stringResource(R.string.nav_search), selectedRoute == "search", Modifier.weight(1f), onSearch)
-        NavigationItem("◎", stringResource(R.string.nav_explore), selectedRoute == "explore", Modifier.weight(1f), onExplore)
-        NavigationItem("▦", stringResource(R.string.nav_library), selectedRoute.startsWith("library"), Modifier.weight(1f), onLibrary)
+        val slot = maxWidth / 4
+        // The indicator glides to the selected tab with a soft spring.
+        val indicatorX by animateDpAsState(
+            targetValue = slot * selectedIndex,
+            animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+            label = "navIndicator",
+        )
+        Box(
+            Modifier
+                .offset(x = indicatorX)
+                .width(slot)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(50))
+                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.22f)),
+        )
+        Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            NavigationItem(Icons.Rounded.Home, stringResource(R.string.nav_home), selectedIndex == 0, Modifier.weight(1f), onHome)
+            NavigationItem(Icons.Rounded.Search, stringResource(R.string.nav_search), selectedIndex == 1, Modifier.weight(1f), onSearch)
+            NavigationItem(Icons.Rounded.Explore, stringResource(R.string.nav_explore), selectedIndex == 2, Modifier.weight(1f), onExplore)
+            NavigationItem(Icons.Rounded.LibraryMusic, stringResource(R.string.nav_library), selectedIndex == 3, Modifier.weight(1f), onLibrary)
+        }
     }
 }
 
 @Composable
-private fun NavigationItem(icon: String, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun NavigationItem(icon: ImageVector, label: String, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
-            .background(
-                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.16f) else Color.Transparent,
-                RoundedCornerShape(18.dp),
-            )
             .clickable(onClick = onClick)
             .padding(vertical = 7.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        AwGlyph(icon, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f), 22.dp, 19.sp)
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f),
+            modifier = Modifier.size(22.dp),
+        )
         Text(label, color = if (selected) MaterialTheme.colorScheme.onBackground else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.54f), fontSize = 9.sp, letterSpacing = 0.8.sp, fontWeight = FontWeight.SemiBold)
     }
 }
