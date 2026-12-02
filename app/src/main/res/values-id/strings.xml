@@ -120,4 +120,21 @@
     <string name="np_sound_style">Gaya suara</string>
     <string name="np_loudness">Target loudness</string>
     <string name="crash_copy_hint">Salin laporan ini dan kirim ke pengembang.</string>
+    <string name="np_section_playback">PEMUTARAN</string>
+    <string name="np_section_sound">SUARA</string>
+    <string name="np_tempo_pitch">Tempo & nada</string>
+    <string name="np_lyric_timing">Waktu lirik</string>
+    <string name="np_lyric_timing_desc">Majukan atau mundurkan lirik. Tersimpan untuk tiap lagu.</string>
+    <string name="np_normalize_desc">Menyamakan volume antar lagu. File lokal tidak diubah.</string>
+    <string name="np_pure_lossless">Murni / Lossless</string>
+    <string name="np_pure_youtube_desc">Berlaku untuk file lokal. Stream YouTube bersifat lossy, jadi tidak diubah.</string>
+    <string name="np_pure_local_desc">File lokal diputar tanpa kecepatan, nada, lewati hening, atau normalisasi.</string>
+    <string name="np_sleep_off">Mati</string>
+    <string name="np_sleep_end_of_track">Akhir lagu</string>
+    <string name="np_sleep_remaining">Berhenti dalam sekitar %1$s menit</string>
+    <string name="np_pitch_lower">Lebih rendah</string>
+    <string name="np_pitch_original">Asli</string>
+    <string name="np_pitch_higher">Lebih tinggi</string>
+    <string name="np_done">Selesai</string>
+    <string name="np_reset">Atur ulang</string>
 </resources>

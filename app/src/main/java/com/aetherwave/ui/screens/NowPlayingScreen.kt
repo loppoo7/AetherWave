@@ -102,6 +102,16 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.withStyle
+import com.aetherwave.core.lyrics.LyricOffsetPrefs
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.graphics.TransformOrigin
 
 @Composable
 fun NowPlayingScreen(
@@ -155,14 +165,8 @@ fun NowPlayingScreen(
         value = (result as? SuccessResult)?.image?.let { runCatching { it.toBitmap() }.getOrNull() }
     }
     val palette = rememberArtworkPalette(artworkBitmap)
-    val formatBadge = remember(track?.id, track?.localFilePath, track?.mediaUri, context) {
-        track?.let { current ->
-            val mimeType = current.mediaUri?.let { rawUri ->
-                runCatching { context.contentResolver.getType(Uri.parse(rawUri)) }.getOrNull()
-            }
-            audioFormatBadge(current, mimeType)
-        }
-    }
+    // Per-song lyric timing, saved on the device.
+    var lyricOffsetMs by remember(track?.id) { mutableStateOf(LyricOffsetPrefs.get(context, track?.id)) }
 
     Box(Modifier.fillMaxSize()) {
         DynamicMeshBackground(palette, Modifier.fillMaxSize().liquidGlassSource(hazeState))
@@ -215,6 +219,10 @@ fun NowPlayingScreen(
                         playing = state.playback.isPlaying,
                         isLoading = state.isLyricsLoading,
                         onSeek = onSeek,
+                        offsetMs = lyricOffsetMs,
+                        title = track?.title.orEmpty(),
+                        artist = track?.artist.orEmpty(),
+                        artworkUri = track?.artworkUri,
                     )
                 } else {
                     Column(
@@ -241,10 +249,6 @@ fun NowPlayingScreen(
                                         )
                                     },
                             )
-                            Spacer(Modifier.height(16.dp))
-                            Text(formatBadge.orEmpty(), modifier = Modifier
-                                .clip(RoundedCornerShape(50)).background(MaterialTheme.colorScheme.onBackground.copy(alpha = 0.12f)).padding(horizontal = 13.dp, vertical = 6.dp),
-                                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.86f), fontSize = 9.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(18.dp))
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
@@ -358,6 +362,11 @@ fun NowPlayingScreen(
             onSetSleepTimer = onSetSleepTimer,
             onSetSleepEndOfTrack = onSetSleepEndOfTrack,
             onCancelSleep = onCancelSleep,
+            lyricOffsetMs = lyricOffsetMs,
+            onLyricOffsetChange = { ms ->
+                lyricOffsetMs = ms
+                LyricOffsetPrefs.set(context, track?.id, ms)
+            },
         )
     }
 }
@@ -421,105 +430,299 @@ private fun PlaybackOptionsSheet(
     onSetSleepTimer: (Int) -> Unit,
     onSetSleepEndOfTrack: () -> Unit,
     onCancelSleep: () -> Unit,
+    lyricOffsetMs: Long,
+    onLyricOffsetChange: (Long) -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var sleepChoice by remember { mutableStateOf("off") }
+    var showTempo by remember { mutableStateOf(false) }
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheetState) {
         Column(
-            Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 32.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Text(stringResource(R.string.np_options_title), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-
-            ChoiceChips(
-                label = stringResource(R.string.np_sleep_timer),
-                options = listOf("Off" to "off", "15 min" to "15", "30 min" to "30", "45 min" to "45", "1 hour" to "60", "End of track" to "eot"),
-                selected = sleepChoice,
-                onSelect = { choice ->
-                    sleepChoice = choice
-                    when (choice) {
-                        "off" -> onCancelSleep()
-                        "eot" -> onSetSleepEndOfTrack()
-                        else -> onSetSleepTimer(choice.toInt())
-                    }
-                },
+            Text(
+                stringResource(R.string.np_options_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 4.dp),
             )
-            playback.sleepTimerEndsAt?.let { endsAt ->
-                val remainingMinutes = ((endsAt - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L) + 1
-                Text("Stops in about $remainingMinutes min", style = MaterialTheme.typography.bodySmall)
+
+            OptionSection(stringResource(R.string.np_section_playback)) {
+                OptionRow(
+                    title = stringResource(R.string.np_tempo_pitch),
+                    summary = "${speedLabel(playback.playbackSpeed)}  •  ${pitchLabel(playback.pitch)}",
+                    onClick = { showTempo = true },
+                )
+                OptionDivider()
+                OptionRow(
+                    title = stringResource(R.string.np_lyric_timing),
+                    summary = stringResource(R.string.np_lyric_timing_desc),
+                    onClick = null,
+                    trailing = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { onLyricOffsetChange(lyricOffsetMs - 250L) }) { Text("−250") }
+                            Text(
+                                "${lyricOffsetMs} ms",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            TextButton(onClick = { onLyricOffsetChange(lyricOffsetMs + 250L) }) { Text("+250") }
+                        }
+                    },
+                )
+                OptionDivider()
+                OptionRow(
+                    title = stringResource(R.string.np_skip_silence),
+                    summary = stringResource(R.string.np_skip_silence_desc),
+                    onClick = null,
+                    trailing = { Switch(checked = playback.skipSilence, onCheckedChange = onSetSkipSilence) },
+                )
             }
 
-            ChoiceChips(
-                label = stringResource(R.string.np_speed),
-                options = listOf("0.75×" to 0.75f, "1×" to 1f, "1.25×" to 1.25f, "1.5×" to 1.5f, "2×" to 2f),
-                selected = playback.playbackSpeed,
-                onSelect = onSetSpeed,
-            )
-
-            ChoiceChips(
-                label = stringResource(R.string.np_pitch),
-                options = listOf("Lower" to 0.9f, "Original" to 1f, "Higher" to 1.1f),
-                selected = playback.pitch,
-                onSelect = onSetPitch,
-            )
-
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.np_skip_silence), style = MaterialTheme.typography.labelLarge)
-                    Text(stringResource(R.string.np_skip_silence_desc), style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(checked = playback.skipSilence, onCheckedChange = onSetSkipSilence)
-            }
-
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(R.string.np_normalize), style = MaterialTheme.typography.labelLarge)
-                    Text("Evens out loudness between tracks. Local files are never changed.", style = MaterialTheme.typography.bodySmall)
-                }
-                Switch(checked = normalize, onCheckedChange = onSetNormalize)
-            }
-
-            ChoiceChips(
-                label = stringResource(R.string.np_sound_style),
-                options = SoundStyle.entries.map { it.label to it },
-                selected = playback.soundStyle,
-                onSelect = { style -> if (style != null) onSetSoundStyle(style) },
-            )
-
-            ChoiceChips(
-                label = stringResource(R.string.np_loudness),
-                options = LoudnessLevel.entries.map { it.label to it },
-                selected = playback.loudnessLevel,
-                onSelect = onSetLoudness,
-            )
-
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Pure / Lossless", style = MaterialTheme.typography.labelLarge)
-                    Text(
-                        if (playback.currentMusicTrack?.source == com.aetherwave.domain.model.TrackSource.YOUTUBE) {
-                            "Applies to local files. YouTube streams are lossy, so this does not change them."
-                        } else {
-                            "Local files play with no speed, pitch, silence skipping, or normalization."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
+            OptionSection(stringResource(R.string.np_section_sound)) {
+                OptionRow(
+                    title = stringResource(R.string.np_normalize),
+                    summary = stringResource(R.string.np_normalize_desc),
+                    onClick = null,
+                    trailing = { Switch(checked = normalize, onCheckedChange = onSetNormalize) },
+                )
+                OptionDivider()
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    ChoiceChips(
+                        label = stringResource(R.string.np_sound_style),
+                        options = SoundStyle.entries.map { it.label to it },
+                        selected = playback.soundStyle,
+                        onSelect = { style -> if (style != null) onSetSoundStyle(style) },
+                    )
+                    ChoiceChips(
+                        label = stringResource(R.string.np_loudness),
+                        options = LoudnessLevel.entries.map { it.label to it },
+                        selected = playback.loudnessLevel,
+                        onSelect = onSetLoudness,
                     )
                 }
-                Switch(checked = pure, onCheckedChange = onSetPure)
+                OptionDivider()
+                OptionRow(
+                    title = stringResource(R.string.np_pure_lossless),
+                    summary = if (playback.currentMusicTrack?.source == com.aetherwave.domain.model.TrackSource.YOUTUBE) {
+                        stringResource(R.string.np_pure_youtube_desc)
+                    } else {
+                        stringResource(R.string.np_pure_local_desc)
+                    },
+                    onClick = null,
+                    trailing = { Switch(checked = pure, onCheckedChange = onSetPure) },
+                )
             }
+
+            OptionSection(stringResource(R.string.np_sleep_timer)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ChoiceChips(
+                        label = null,
+                        options = listOf(
+                            stringResource(R.string.np_sleep_off) to "off",
+                            "15 min" to "15",
+                            "30 min" to "30",
+                            "45 min" to "45",
+                            "1 h" to "60",
+                            stringResource(R.string.np_sleep_end_of_track) to "eot",
+                        ),
+                        selected = sleepChoice,
+                        onSelect = { choice ->
+                            sleepChoice = choice
+                            when (choice) {
+                                "off" -> onCancelSleep()
+                                "eot" -> onSetSleepEndOfTrack()
+                                else -> onSetSleepTimer(choice.toInt())
+                            }
+                        },
+                    )
+                    playback.sleepTimerEndsAt?.let { endsAt ->
+                        val remainingMinutes = ((endsAt - System.currentTimeMillis()) / 60_000L).coerceAtLeast(0L) + 1
+                        Text(
+                            stringResource(R.string.np_sleep_remaining, remainingMinutes.toString()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTempo) {
+        TempoPitchDialog(
+            speed = playback.playbackSpeed,
+            pitch = playback.pitch,
+            onSetSpeed = onSetSpeed,
+            onSetPitch = onSetPitch,
+            onDismiss = { showTempo = false },
+        )
+    }
+}
+
+/** Speed slider and pitch choice. Opened from the options sheet. */
+@Composable
+private fun TempoPitchDialog(
+    speed: Float,
+    pitch: Float,
+    onSetSpeed: (Float) -> Unit,
+    onSetPitch: (Float) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var speedDraft by remember(speed) { mutableStateOf(speed) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.np_tempo_pitch), fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                Column {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(stringResource(R.string.np_speed), style = MaterialTheme.typography.labelLarge)
+                        Text(speedLabel(speedDraft), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    }
+                    Slider(
+                        value = speedDraft,
+                        onValueChange = { speedDraft = it },
+                        onValueChangeFinished = { onSetSpeed((Math.round(speedDraft * 20f) / 20f).coerceIn(0.5f, 2f)) },
+                        valueRange = 0.5f..2f,
+                    )
+                }
+                Column {
+                    Text(stringResource(R.string.np_pitch), style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.height(8.dp))
+                    ChoiceChips(
+                        label = null,
+                        options = listOf(
+                            stringResource(R.string.np_pitch_lower) to 0.9f,
+                            stringResource(R.string.np_pitch_original) to 1f,
+                            stringResource(R.string.np_pitch_higher) to 1.1f,
+                        ),
+                        selected = pitch,
+                        onSelect = onSetPitch,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.np_done)) } },
+        dismissButton = {
+            TextButton(onClick = {
+                speedDraft = 1f
+                onSetSpeed(1f)
+                onSetPitch(1f)
+            }) { Text(stringResource(R.string.np_reset)) }
+        },
+    )
+}
+
+@Composable
+private fun OptionSection(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            title,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column(content = content)
+        }
+    }
+}
+
+@Composable
+private fun OptionRow(
+    title: String,
+    summary: String?,
+    onClick: (() -> Unit)?,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .let { if (onClick != null) it.clickable(onClick = onClick) else it }
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
+            if (summary != null) {
+                Text(
+                    summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        trailing?.invoke()
+    }
+}
+
+@Composable
+private fun OptionDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 16.dp),
+        color = MaterialTheme.colorScheme.outlineVariant,
+    )
+}
+
+private fun speedLabel(speed: Float): String = "%.2f×".format(speed)
+
+private fun pitchLabel(pitch: Float): String = when {
+    pitch < 0.99f -> "Lower"
+    pitch > 1.01f -> "Higher"
+    else -> "Original"
+}
+
+/** Artwork, title, and artist above the lyrics. */
+@Composable
+private fun LyricsHeader(title: String, artist: String, artworkUri: String?) {
+    if (title.isEmpty()) return
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        AsyncImage(
+            model = artworkUri,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(52.dp).clip(RoundedCornerShape(14.dp)),
+        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                color = MaterialTheme.colorScheme.onBackground,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                artist,
+                color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
 
 @Composable
 private fun <T> ChoiceChips(
-    label: String,
+    label: String?,
     options: List<Pair<String, T>>,
     selected: T,
     onSelect: (T) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
+        if (label != null) Text(label, style = MaterialTheme.typography.labelLarge)
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -549,6 +752,8 @@ private data class InstrumentalRow(override val startMs: Long, val endMs: Long) 
 private const val INSTRUMENTAL_GAP_MS = 6_000L
 /** Time a sung line is assumed to take before the instrumental break starts. */
 private const val INSTRUMENTAL_LEAD_MS = 4_000L
+/** A line lights up this much before its timestamp, so the highlight matches the voice. */
+private const val LYRIC_LEAD_MS = 120L
 
 private fun buildLyricRows(lines: List<LyricLine>): List<LyricRow> {
     val rows = mutableListOf<LyricRow>()
@@ -591,11 +796,21 @@ private fun rememberSmoothPosition(position: Long, playing: Boolean): Long {
 }
 
 @Composable
-private fun LyricsPanel(lines: List<LyricLine>, position: Long, playing: Boolean, isLoading: Boolean, onSeek: (Long) -> Unit) {
+private fun LyricsPanel(
+    lines: List<LyricLine>,
+    position: Long,
+    playing: Boolean,
+    isLoading: Boolean,
+    onSeek: (Long) -> Unit,
+    offsetMs: Long = 0L,
+    title: String = "",
+    artist: String = "",
+    artworkUri: String? = null,
+) {
     val listState = rememberLazyListState()
     val rows = remember(lines) { buildLyricRows(lines) }
-    val smooth = rememberSmoothPosition(position, playing)
-    val activeLine = lines.indexOfLast { it.timestampMs <= smooth }.coerceAtLeast(0)
+    val smooth = rememberSmoothPosition(position, playing) + offsetMs
+    val activeLine = lines.indexOfLast { it.timestampMs <= smooth + LYRIC_LEAD_MS }.coerceAtLeast(0)
     val activeRow = rows.indexOfLast { it.startMs <= smooth }.coerceAtLeast(0)
     // How far the active line has been sung: 0 at its start, 1 at the next line.
     val activeStart = lines.getOrNull(activeLine)?.timestampMs ?: 0L
@@ -610,10 +825,21 @@ private fun LyricsPanel(lines: List<LyricLine>, position: Long, playing: Boolean
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("No synchronized lyrics found for this track.", color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.62f), fontSize = 13.sp, textAlign = TextAlign.Center) }
     } else {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(18.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 32.dp)) {
+            item(key = "lyrics-header") { LyricsHeader(title, artist, artworkUri) }
             itemsIndexed(rows) { _, row ->
                 when (row) {
                     is LyricLineRow -> {
                         val isActive = row.index == activeLine
+                        val lyricScale by animateFloatAsState(
+                            targetValue = if (isActive) 1f else 0.94f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                            label = "lyricScale",
+                        )
+                        val lyricAlpha by animateFloatAsState(
+                            targetValue = if (isActive) 1f else 0.55f,
+                            animationSpec = tween(durationMillis = 320),
+                            label = "lyricAlpha",
+                        )
                         val bright = MaterialTheme.colorScheme.onBackground
                         val dim = bright.copy(alpha = 0.32f)
                         // The line lasts until the next line starts. The words light up in order across it.
@@ -623,7 +849,16 @@ private fun LyricsPanel(lines: List<LyricLine>, position: Long, playing: Boolean
                         val litWords = (fraction * row.line.text.split(" ").size).toInt()
                         Text(
                             if (isActive) karaokeText(row.line.text, litWords, bright, dim) else AnnotatedString(row.line.text),
-                            modifier = Modifier.fillMaxWidth().clickable { onSeek(row.line.timestampMs) }.padding(horizontal = 12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSeek(row.line.timestampMs) }
+                                .padding(horizontal = 12.dp)
+                                .graphicsLayer {
+                                    scaleX = lyricScale
+                                    scaleY = lyricScale
+                                    transformOrigin = TransformOrigin(0f, 0.5f)
+                                    this.alpha = lyricAlpha
+                                },
                             color = if (isActive) bright else bright.copy(alpha = 0.36f),
                             fontSize = if (isActive) 26.sp else 20.sp,
                             lineHeight = if (isActive) 34.sp else 27.sp,

@@ -120,4 +120,21 @@
     <string name="np_sound_style">Sound style</string>
     <string name="np_loudness">Loudness target</string>
     <string name="crash_copy_hint">Copy this report and send it to the developer.</string>
+    <string name="np_section_playback">PLAYBACK</string>
+    <string name="np_section_sound">SOUND</string>
+    <string name="np_tempo_pitch">Tempo & pitch</string>
+    <string name="np_lyric_timing">Lyric timing</string>
+    <string name="np_lyric_timing_desc">Move lyrics earlier or later. Saved for each song.</string>
+    <string name="np_normalize_desc">Evens out loudness between tracks. Local files are never changed.</string>
+    <string name="np_pure_lossless">Pure / Lossless</string>
+    <string name="np_pure_youtube_desc">Applies to local files. YouTube streams are lossy, so this does not change them.</string>
+    <string name="np_pure_local_desc">Local files play with no speed, pitch, silence skipping, or normalization.</string>
+    <string name="np_sleep_off">Off</string>
+    <string name="np_sleep_end_of_track">End of track</string>
+    <string name="np_sleep_remaining">Stops in about %1$s min</string>
+    <string name="np_pitch_lower">Lower</string>
+    <string name="np_pitch_original">Original</string>
+    <string name="np_pitch_higher">Higher</string>
+    <string name="np_done">Done</string>
+    <string name="np_reset">Reset</string>
 </resources>

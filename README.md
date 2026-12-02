@@ -342,3 +342,15 @@ If the app crashes, the stack trace is saved to the app's private storage. The n
 ## 3.9 (build fix)
 
 - **Build fix.** The island's window reference is typed as a FrameLayout. The bottom bar imports `size`.
+
+## 3.10
+
+- **Badge removed.** The OPUS STREAM / AAC label is no longer shown on Now Playing.
+- **Options sheet redesigned.** Settings sit in grouped cards: Playback, Sound, and Sleep timer. Tempo & pitch is one row with its values; tapping it opens a dialog with a speed slider, pitch choice, Reset, and Done.
+- **Lyric timing per song.** A new row in the options sheet moves lyrics earlier or later in 250 ms steps, up to ±5 seconds. The setting is saved for each song.
+- **Lyrics header.** The artwork, title, and artist appear above the lyrics.
+
+## 3.11
+
+- **Lyrics page animation.** The active line springs to full size and the others fade smoothly. The highlight moves 120 ms ahead of each timestamp, so it lands with the voice.
+- The provider list and word-level timing from ArchiveTune and Auralys are not included yet. Those need reading their endpoints in source before porting.
